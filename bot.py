@@ -178,6 +178,8 @@ PERSONAL_ACTIONS = frozenset({'play', 'stakes', 'stake', 'custom', 'side',
 PANEL_ROLES_TTL_SECONDS = 300  # кэш ролей участников беседы (is_owner/is_admin)
 CA_CHAT_LIST_PAGE_SIZE = 4     # бесед на страницу списка
 CA_ADMINS_PAGE_SIZE = 6        # админов беседы на страницу списка
+# Жёсткий лимит ВК: в inline-клавиатуре не больше 10 кнопок (ошибка 911).
+MAX_INLINE_BUTTONS = 10
 
 
 class ConfigError(Exception):
@@ -1290,6 +1292,10 @@ class WCoinBot:
             if isinstance(parsed, dict):
                 base = parsed
         buttons = [list(row) for row in (base or {}).get('buttons', [])] if base else []
+        if sum(len(row) for row in buttons) >= MAX_INLINE_BUTTONS:
+            # Клавиатура уже полная (10 кнопок — лимит ВК): кнопку панели не добавляем,
+            # иначе ВК отклонит сообщение с ошибкой 911.
+            return keyboard
         buttons.append([admin_panel_button(actor_id)])
         return keyboard_dumps({'inline': True, 'buttons': buttons})
 

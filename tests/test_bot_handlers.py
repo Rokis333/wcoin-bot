@@ -1394,6 +1394,24 @@ class ChatAdminPanelTests(BotTestBase):
         self.send(CHAT_A, OWNER, '/топ коин')
         self.assertIn('⚙️ Админ панель', keyboard_labels(self.last_sent()['keyboard']))
 
+    def test_no_admin_button_when_stakes_keyboard_is_full(self):
+        # ВК-лимит — 10 кнопок: на первой странице ставок их уже 10, 11-я не добавляется.
+        self.storage.add_balance(CHAT_A, OWNER, 100)
+        self.send(CHAT_A, OWNER, '/коин')
+        m = self.last_sent()['id']
+        self.click(CHAT_A, OWNER, {'c': 'play', 'k': 'bot'}, cmid=m)
+        edit = self.last_edit()
+        self.assertEqual(edit['message'], bet_prompt(100, 'bot'))
+        labels = keyboard_labels(edit['keyboard'])
+        self.assertEqual(len(labels), 10)
+        self.assertIn('✏️ Своя ставка', labels)
+        self.assertNotIn('⚙️ Админ панель', labels)
+        # на второй странице кнопок меньше — «Админ панель» помещается
+        self.click(CHAT_A, OWNER, {'c': 'stakes', 'k': 'bot', 'p': 1}, cmid=m)
+        labels1 = keyboard_labels(self.last_edit()['keyboard'])
+        self.assertIn('⚙️ Админ панель', labels1)
+        self.assertLessEqual(len(labels1), 10)
+
     def test_member_and_undelegated_admin_have_no_access(self):
         self.send(CHAT_A, MEMBER, '/коин')
         self.assertNotIn('⚙️ Админ панель', keyboard_labels(self.last_sent()['keyboard']))
