@@ -33,7 +33,6 @@ from texts import (  # noqa: E402
     ADMIN_USER_BAD,
     ADMIN_USER_PROMPT,
     ALREADY_OPEN_GAME,
-    BET_PROMPT,
     BTN_NOT_YOURS,
     BTN_OUTDATED,
     COIN_SPIN_TEXT_1,
@@ -79,6 +78,7 @@ from texts import (  # noqa: E402
     admin_done_text,
     admin_game_cancelled_text,
     admin_user_card_text,
+    bet_prompt,
     bonus_text,
     bot_lose_text,
     bot_win_text,
@@ -95,6 +95,9 @@ from texts import (  # noqa: E402
     ca_grant_done,
     ca_menu_text,
     ca_revoke_done,
+    custom_stake_error,
+    custom_stake_invalid,
+    custom_stake_prompt,
     game_cancelled_text,
     game_created_text,
     game_result_text,
@@ -405,7 +408,7 @@ class ButtonOwnerTests(BotTestBase):
         payload = keyboard_payloads(self.vk.sent[-1]['keyboard'])[1]
         self.click(CHAT_A, USER_1, payload, cmid=m)
         self.assertEqual(self.last_snack(), '💵 Выберите ставку')
-        self.assertEqual(self.last_edit()['message'], BET_PROMPT)
+        self.assertEqual(self.last_edit()['message'], bet_prompt(0, 'bot'))
         self.assertEqual(self.last_edit()['message_id'], m)
 
     def test_button_without_owner_is_outdated(self):
@@ -426,7 +429,7 @@ class ButtonOwnerTests(BotTestBase):
         self.click(CHAT_A, USER_1, {'c': 'play', 'k': 'bot'}, cmid=m)
         self.assertEqual(len(self.vk.sent), 2, 'если cmid недоступен — шлём новое')
         new = self.last_sent()
-        self.assertEqual(new['message'], BET_PROMPT)
+        self.assertEqual(new['message'], bet_prompt(0, 'bot'))
         self.assertIn('50', keyboard_labels(new['keyboard']))
         self.assertEqual(self.storage.get_flow_message(CHAT_A, USER_1), new['id'])
 
@@ -439,7 +442,7 @@ class BotGameTests(BotTestBase):
         self.assertEqual(len(self.vk.sent), 1, 'этап ставки — редактирование того же сообщения')
         edit = self.last_edit()
         self.assertEqual(edit['message_id'], m)
-        self.assertEqual(edit['message'], BET_PROMPT)
+        self.assertEqual(edit['message'], bet_prompt(100, 'bot'))
         labels = keyboard_labels(edit['keyboard'])
         self.assertIn('50', labels)
         self.assertIn('500', labels)
@@ -507,11 +510,13 @@ class BotGameTests(BotTestBase):
         labels = keyboard_labels(self.last_edit()['keyboard'])
         self.assertIn('50000', labels)
         self.assertIn('⬅️ Назад', labels)
+        self.assertIn('✏️ Своя ставка', labels)
         self.assertNotIn('1', labels)
         self.click(CHAT_A, USER_1, {'c': 'stakes', 'k': 'user', 'p': 0}, cmid=m)
         labels = keyboard_labels(self.last_edit()['keyboard'])
         self.assertIn('1', labels)
         self.assertIn('➡️ Ещё ставки', labels)
+        self.assertIn('✏️ Своя ставка', labels)
 
     def test_bad_payload_ignored(self):
         m = self.open_profile()
@@ -522,6 +527,98 @@ class BotGameTests(BotTestBase):
         self.assertEqual(self.vk.sent[-1]['id'], m)
         self.assertEqual(len(self.vk.sent), 1)
         self.assertEqual(self.storage.get_balance(CHAT_A, USER_1), 0)
+
+
+class CustomStakeTests(BotTestBase):
+    """Своя ставка: кнопка «✏️ Своя ставка», ввод суммы числом, баланс в окне."""
+
+    def test_custom_stake_bot_flow(self):
+        self.storage.add_balance(CHAT_A, USER_1, 1000)
+        m = self.open_profile()
+        self.click(CHAT_A, USER_1, {'c': 'play', 'k': 'bot'}, cmid=m)
+        self.assertEqual(self.last_edit()['message'], bet_prompt(1000, 'bot'))
+        labels = keyboard_labels(self.last_edit()['keyboard'])
+        self.assertIn('✏️ Своя ставка', labels)
+        self.assertIn({'c': 'custom', 'k': 'bot', 'o': USER_1},
+                      keyboard_payloads(self.last_edit()['keyboard']))
+        self.click(CHAT_A, USER_1, {'c': 'custom', 'k': 'bot'}, cmid=m)
+        self.assertEqual(self.last_snack(), '✏️ Введи сумму ставки')
+        self.assertEqual(self.last_edit()['message'], custom_stake_prompt(1000))
+        self.assertEqual(self.last_edit()['message_id'], m)
+        self.assertEqual(keyboard_labels(self.last_edit()['keyboard']), ['⬅️ Назад'])
+        self.send(CHAT_A, USER_1, '777')
+        self.assertEqual(self.last_edit()['message'], side_prompt(777))
+        self.assertEqual(self.last_edit()['message_id'], m)
+        self.assertIn({'c': 'side', 'k': 'bot', 'a': 777, 's': 'heads', 'o': USER_1},
+                      keyboard_payloads(self.last_edit()['keyboard']))
+        self.assertEqual(self.storage.get_balance(CHAT_A, USER_1), 1000,
+                         'до выбора стороны ставка ещё не списана')
+        self.rng.values = [0.1]  # орёл
+        self.click(CHAT_A, USER_1, {'c': 'side', 'k': 'bot', 'a': 777, 's': 'heads'}, cmid=m)
+        self.assertEqual(self.last_snack(), '🏆 Ты выиграл +777 W-Coin')
+        self.assertEqual(self.storage.get_balance(CHAT_A, USER_1), 1777)
+        self.assertEqual(self.storage.get_earned(CHAT_A, USER_1, DAY), 777)
+
+    def test_custom_stake_user_game(self):
+        self.storage.add_balance(CHAT_A, USER_1, 500)
+        self.storage.add_balance(CHAT_A, USER_2, 500)
+        m = self.open_profile(CHAT_A, USER_1)
+        self.click(CHAT_A, USER_1, {'c': 'play', 'k': 'user'}, cmid=m)
+        self.assertEqual(self.last_edit()['message'], bet_prompt(500, 'user'))
+        self.click(CHAT_A, USER_1, {'c': 'custom', 'k': 'user'}, cmid=m)
+        self.send(CHAT_A, USER_1, '123')
+        self.assertEqual(self.last_edit()['message'], side_prompt(123))
+        self.click(CHAT_A, USER_1, {'c': 'side', 'k': 'user', 'a': 123, 's': 'tails'}, cmid=m)
+        self.assertEqual(self.last_snack(), '🎲 Игра создана — ждём соперника!')
+        edit = self.last_edit()
+        self.assertIn('123 W-Coin', edit['message'])
+        gid = keyboard_payloads(edit['keyboard'])[0]['g']
+        self.assertEqual(int(self.storage.get_game(gid)['stake']), 123)
+        self.assertEqual(self.storage.get_balance(CHAT_A, USER_1), 377)
+
+    def test_custom_stake_insufficient_retry(self):
+        self.storage.add_balance(CHAT_A, USER_1, 100)
+        m = self.open_profile()
+        self.click(CHAT_A, USER_1, {'c': 'play', 'k': 'bot'}, cmid=m)
+        self.click(CHAT_A, USER_1, {'c': 'custom', 'k': 'bot'}, cmid=m)
+        self.send(CHAT_A, USER_1, '500')
+        self.assertEqual(self.last_edit()['message'], custom_stake_error(100))
+        self.assertIn('1', keyboard_labels(self.last_edit()['keyboard']))
+        self.assertEqual(self.storage.get_balance(CHAT_A, USER_1), 100)
+        # ожидание суммы не сброшено: можно сразу ввести другую
+        self.send(CHAT_A, USER_1, '50')
+        self.assertEqual(self.last_edit()['message'], side_prompt(50))
+
+    def test_custom_stake_zero_and_non_number(self):
+        self.storage.add_balance(CHAT_A, USER_1, 100)
+        m = self.open_profile()
+        self.click(CHAT_A, USER_1, {'c': 'play', 'k': 'bot'}, cmid=m)
+        self.click(CHAT_A, USER_1, {'c': 'custom', 'k': 'bot'}, cmid=m)
+        self.send(CHAT_A, USER_1, '0')
+        self.assertEqual(self.last_edit()['message'], custom_stake_invalid(100))
+        self.send(CHAT_A, USER_1, 'привет')
+        self.send(CHAT_A, USER_1, '20')
+        self.assertEqual(self.last_edit()['message'], side_prompt(20))
+
+    def test_custom_stake_back_clears_pending(self):
+        self.storage.add_balance(CHAT_A, USER_1, 100)
+        m = self.open_profile()
+        self.click(CHAT_A, USER_1, {'c': 'play', 'k': 'bot'}, cmid=m)
+        self.click(CHAT_A, USER_1, {'c': 'custom', 'k': 'bot'}, cmid=m)
+        self.click(CHAT_A, USER_1, {'c': 'stakes', 'k': 'bot', 'p': 0}, cmid=m)
+        self.assertEqual(self.last_edit()['message'], bet_prompt(100, 'bot'))
+        self.send(CHAT_A, USER_1, '77')
+        self.assertNotEqual(self.last_edit()['message'], side_prompt(77))
+
+    def test_custom_button_foreign_and_forged_side(self):
+        self.storage.add_balance(CHAT_A, USER_1, 10)
+        m = self.open_profile()
+        self.click(CHAT_A, USER_2, {'c': 'custom', 'k': 'bot', 'o': USER_1}, cmid=m)
+        self.assertEqual(self.last_snack(), BTN_NOT_YOURS)
+        self.assertEqual(self.vk.edits, [])
+        self.click(CHAT_A, USER_1, {'c': 'side', 'k': 'bot', 'a': 999, 's': 'heads'}, cmid=m)
+        self.assertEqual(self.last_snack(), INSUFFICIENT)
+        self.assertEqual(self.storage.get_balance(CHAT_A, USER_1), 10)
 
 
 class UserGameTests(BotTestBase):
@@ -1798,7 +1895,7 @@ class AgainButtonTests(BotTestBase):
         self.assertIn((CHAT_A, m), self.vk.deleted)
         self.assertEqual(len(self.vk.sent), sent_before + 1, 'бот прислал новое сообщение')
         new_msg = self.last_sent()
-        self.assertEqual(new_msg['message'], BET_PROMPT)
+        self.assertEqual(new_msg['message'], bet_prompt(110, 'bot'))
         labels = keyboard_labels(new_msg['keyboard'])
         self.assertEqual(labels[:8], ['1', '5', '10', '20', '50', '100', '200', '500'])
         self.assertEqual(keyboard_payloads(new_msg['keyboard'])[0],
@@ -1850,7 +1947,7 @@ class AgainButtonTests(BotTestBase):
         self.assertIn((CHAT_A, gm), self.vk.deleted)
         self.assertEqual(len(self.vk.sent), sent_before + 1)
         new_msg = self.last_sent()
-        self.assertEqual(new_msg['message'], BET_PROMPT)
+        self.assertEqual(new_msg['message'], bet_prompt(150, 'user'))
         self.assertEqual(keyboard_payloads(new_msg['keyboard'])[0],
                          {'c': 'stake', 'k': 'user', 'a': 1, 'o': USER_1})
         self.assertEqual(self.storage.get_flow_message(CHAT_A, USER_1), new_msg['id'])
@@ -1862,15 +1959,16 @@ class KeyboardColorTests(unittest.TestCase):
             admin_back_keyboard, admin_chats_keyboard, admin_games_keyboard,
             admin_menu_keyboard, admin_panel_button, admin_user_keyboard, again_keyboard,
             ca_admins_keyboard, ca_back_keyboard, ca_balance_keyboard,
-            ca_chat_list_keyboard, ca_menu_keyboard, join_keyboard, members_keyboard,
-            profile_keyboard, sides_keyboard, stakes_keyboard, transfer_methods_keyboard,
+            ca_chat_list_keyboard, ca_menu_keyboard, custom_stake_keyboard,
+            join_keyboard, members_keyboard, profile_keyboard, sides_keyboard,
+            stakes_keyboard, transfer_methods_keyboard,
         )
         flat = lambda kb: [b for row in kb['buttons'] for b in row]  # noqa: E731
         self.assertEqual([b['color'] for b in flat(profile_keyboard(USER_1))],
-                         ['primary', 'positive', 'primary'])
+                         ['primary', 'positive', 'secondary'])
         self.assertEqual(again_keyboard('bot', USER_1)['buttons'][0][0]['color'], 'positive')
         self.assertEqual([b['color'] for b in flat(sides_keyboard('bot', 50, USER_1))],
-                         ['primary', 'negative'])
+                         ['positive', 'negative'])
         self.assertEqual(join_keyboard(1)['buttons'][0][0]['color'], 'positive')
         self.assertEqual([b['color'] for b in flat(ca_balance_keyboard(CHAT_A))],
                          ['positive', 'negative', 'secondary'])
@@ -1880,10 +1978,24 @@ class KeyboardColorTests(unittest.TestCase):
         self.assertEqual(ca_back_keyboard('open', CHAT_A)['buttons'][0][0]['color'],
                          'secondary')
         self.assertEqual(admin_back_keyboard()['buttons'][0][0]['color'], 'secondary')
+        self.assertEqual(custom_stake_keyboard('bot', USER_1)['buttons'][0][0]['color'],
+                         'secondary')
+        # Кнопки ставок разноцветные (чередуются все 4 доступных цвета ВК)
+        kb0 = stakes_keyboard('bot', 0, USER_1)
+        colors0 = [b['color'] for b in flat(kb0)]
+        self.assertEqual(colors0[:8], ['primary', 'positive', 'negative', 'secondary',
+                                       'primary', 'positive', 'negative', 'secondary'])
+        self.assertEqual(set(colors0), {'primary', 'positive', 'negative', 'secondary'})
+        self.assertEqual(kb0['buttons'][2][0]['action']['label'], '✏️ Своя ставка')
+        self.assertEqual(kb0['buttons'][2][0]['color'], 'positive')
+        kb1 = stakes_keyboard('bot', 1, USER_1)
+        self.assertEqual(set(b['color'] for b in flat(kb1)),
+                         {'primary', 'positive', 'negative', 'secondary'})
         # Цвет задан у каждой callback-кнопки и входит в допустимые ВК значения
         valid = {'primary', 'positive', 'negative', 'secondary'}
         keyboards = [
             stakes_keyboard('bot', 0, USER_1), stakes_keyboard('bot', 1, USER_1),
+            custom_stake_keyboard('bot', USER_1),
             transfer_methods_keyboard(USER_1), members_keyboard([(USER_1, 'Иван')], USER_1),
             ca_menu_keyboard(CHAT_A, True, True),
             ca_chat_list_keyboard([(CHAT_A, 'owner')], 0, 2, True),

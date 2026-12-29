@@ -96,7 +96,37 @@ def profile_text(mention: str, balance: int, earned_today: int) -> str:
     )
 
 
-BET_PROMPT = '💵 Укажите вашу ставку:'
+def bet_prompt(balance: int, kind: str = 'bot') -> str:
+    """Окно выбора ставки: баланс игрока и приглашение выбрать ставку."""
+    title = '🤖 Игра с ботом' if kind == 'bot' else '🎮 Игра с другим игроком'
+    return (
+        f'{title}\n'
+        f'💰 Твой баланс: {balance} W-Coin\n'
+        '💵 Укажите вашу ставку:'
+    )
+
+
+def custom_stake_prompt(balance: int) -> str:
+    return (
+        '✏️ Своя ставка\n'
+        f'💰 Твой баланс: {balance} W-Coin\n'
+        'Напиши сумму ставки числом в эту беседу (например, 777).'
+    )
+
+
+def custom_stake_error(balance: int) -> str:
+    return (
+        f'❌ Недостаточно W-Coin. Твой баланс: {balance} W-Coin\n'
+        '✏️ Напиши сумму ставки ещё раз или выбери из кнопок.'
+    )
+
+
+def custom_stake_invalid(balance: int) -> str:
+    return (
+        '❌ Ставка должна быть больше 0.\n'
+        f'💰 Твой баланс: {balance} W-Coin\n'
+        '✏️ Напиши сумму ставки ещё раз.'
+    )
 
 
 def side_prompt(stake: int) -> str:

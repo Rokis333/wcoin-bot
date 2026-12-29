@@ -59,6 +59,7 @@ from keyboards import (
     ca_balance_keyboard,
     ca_chat_list_keyboard,
     ca_menu_keyboard,
+    custom_stake_keyboard,
     dumps as keyboard_dumps,
     invite_keyboard,
     join_keyboard,
@@ -81,7 +82,6 @@ from texts import (
     ADMIN_USER_BAD,
     ADMIN_USER_PROMPT,
     ALREADY_OPEN_GAME,
-    BET_PROMPT,
     BTN_NOT_YOURS,
     BTN_OUTDATED,
     COIN_SPIN_TEXT_1,
@@ -127,6 +127,7 @@ from texts import (
     admin_done_text,
     admin_game_cancelled_text,
     admin_user_card_text,
+    bet_prompt,
     bonus_text,
     bot_lose_text,
     bot_win_text,
@@ -143,6 +144,9 @@ from texts import (
     ca_grant_done,
     ca_menu_text,
     ca_revoke_done,
+    custom_stake_error,
+    custom_stake_invalid,
+    custom_stake_prompt,
     game_cancelled_text,
     game_created_text,
     game_result_text,
@@ -168,7 +172,8 @@ BASE_DIR = Path(__file__).resolve().parent
 FATAL_API_CODES = {5, 15, 27}
 NAME_CACHE_TTL_SECONDS = 24 * 3600
 # Личные действия сценария: реагировать должны только у владельца кнопки (payload['o']).
-PERSONAL_ACTIONS = frozenset({'play', 'stakes', 'stake', 'side', 'transfer', 'trm', 'trto'})
+PERSONAL_ACTIONS = frozenset({'play', 'stakes', 'stake', 'custom', 'side',
+                              'transfer', 'trm', 'trto'})
 # Админ-панель беседы.
 PANEL_ROLES_TTL_SECONDS = 300  # кэш ролей участников беседы (is_owner/is_admin)
 CA_CHAT_LIST_PAGE_SIZE = 4     # бесед на страницу списка
@@ -460,6 +465,39 @@ class WCoinBot:
         kind = pending.get('kind')
         amount = parse_amount(text)
         cmid = int(pending.get('cmid') or 0)
+        if kind == 'stake_amount':
+            stake_kind = str(pending.get('k') or '')
+            if stake_kind not in ('user', 'bot'):
+                self._pending.pop(key, None)
+                return True
+            balance = self.storage.get_balance(peer_id, user_id)
+            if amount is None:
+                if (text or '').strip().isdigit():
+                    self._render_flow(
+                        peer_id, user_id, cmid, custom_stake_invalid(balance),
+                        keyboard=keyboard_dumps(
+                            custom_stake_keyboard(stake_kind, user_id)),
+                        image='bet', now=now)
+                    self._pending[key] = {
+                        'kind': 'stake_amount', 'k': stake_kind, 'at': now, 'cmid': cmid,
+                    }
+                    return True
+                return False
+            if amount > balance:
+                self._render_flow(
+                    peer_id, user_id, cmid, custom_stake_error(balance),
+                    keyboard=keyboard_dumps(stakes_keyboard(stake_kind, 0, user_id)),
+                    image='bet', now=now)
+                self._pending[key] = {
+                    'kind': 'stake_amount', 'k': stake_kind, 'at': now, 'cmid': cmid,
+                }
+                return True
+            self._pending.pop(key, None)
+            self._render_flow(peer_id, user_id, cmid, side_prompt(amount),
+                              keyboard=keyboard_dumps(
+                                  sides_keyboard(stake_kind, amount, user_id)),
+                              image='side', now=now)
+            return True
         if kind == 'transfer_amount':
             if amount is None:
                 return False
@@ -545,6 +583,9 @@ class WCoinBot:
 
     def send_profile(self, peer_id: int, user_id: int) -> None:
         now = int(self.clock())
+        pend = self._pending.get((peer_id, user_id))
+        if pend and pend.get('kind') == 'stake_amount':
+            self._pending.pop((peer_id, user_id), None)
         balance = self.storage.get_balance(peer_id, user_id)
         earned = self.storage.get_earned(peer_id, user_id, day_msk(now))
         name = self._display_name(user_id, now)
@@ -647,11 +688,15 @@ class WCoinBot:
     def _personal_action(self, peer_id: int, user_id: int, c: str, payload: dict,
                          cmid: int, now: int) -> Optional[str]:
         """Личные шаги сценария: всё происходит в одном сообщении (правим его)."""
+        pend = self._pending.get((peer_id, user_id))
+        if pend and pend.get('kind') == 'stake_amount':
+            self._pending.pop((peer_id, user_id), None)
         if c == 'play':
             kind = str(payload.get('k') or '')
             if kind not in ('user', 'bot'):
                 return None
-            self._render_flow(peer_id, user_id, cmid, BET_PROMPT,
+            balance = self.storage.get_balance(peer_id, user_id)
+            self._render_flow(peer_id, user_id, cmid, bet_prompt(balance, kind),
                               keyboard=keyboard_dumps(stakes_keyboard(kind, 0, user_id)),
                               image='bet', now=now)
             return '💵 Выберите ставку'
@@ -660,10 +705,23 @@ class WCoinBot:
             page = 1 if _to_int(payload.get('p')) == 1 else 0
             if kind not in ('user', 'bot'):
                 return None
-            self._render_flow(peer_id, user_id, cmid, BET_PROMPT,
+            balance = self.storage.get_balance(peer_id, user_id)
+            self._render_flow(peer_id, user_id, cmid, bet_prompt(balance, kind),
                               keyboard=keyboard_dumps(stakes_keyboard(kind, page, user_id)),
                               image='bet', now=now)
             return '💵 Выберите ставку'
+        if c == 'custom':
+            kind = str(payload.get('k') or '')
+            if kind not in ('user', 'bot'):
+                return None
+            balance = self.storage.get_balance(peer_id, user_id)
+            self._render_flow(peer_id, user_id, cmid, custom_stake_prompt(balance),
+                              keyboard=keyboard_dumps(custom_stake_keyboard(kind, user_id)),
+                              image='bet', now=now)
+            self._pending[(peer_id, user_id)] = {
+                'kind': 'stake_amount', 'k': kind, 'at': now, 'cmid': cmid,
+            }
+            return '✏️ Введи сумму ставки'
         if c == 'stake':
             kind = str(payload.get('k') or '')
             stake = _to_int(payload.get('a'))
@@ -679,7 +737,7 @@ class WCoinBot:
             kind = str(payload.get('k') or '')
             stake = _to_int(payload.get('a'))
             side = str(payload.get('s') or '')
-            if kind not in ('user', 'bot') or stake not in STAKES or side not in SIDES:
+            if kind not in ('user', 'bot') or stake <= 0 or side not in SIDES:
                 return None
             if kind == 'bot':
                 return self._play_bot(peer_id, user_id, cmid, stake, side, now)
@@ -753,8 +811,9 @@ class WCoinBot:
         except (VkApiError, requests.RequestException) as exc:
             logger.warning('Не удалось удалить сообщение %s при «Сыграть ещё раз»: %s',
                            cmid, exc)
+        balance = self.storage.get_balance(peer_id, user_id)
         kb = keyboard_dumps(stakes_keyboard(kind, 0, user_id))
-        sent = self._render_flow(peer_id, user_id, 0, BET_PROMPT, keyboard=kb,
+        sent = self._render_flow(peer_id, user_id, 0, bet_prompt(balance, kind), keyboard=kb,
                                  image='bet', now=now)
         return '🎲 Выберите ставку' if sent else None
 

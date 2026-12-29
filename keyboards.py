@@ -24,7 +24,11 @@ POSITIVE = 'positive'
 NEGATIVE = 'negative'
 SECONDARY = 'secondary'
 
+# Порядок цветов для чередования кнопок (синий, зелёный, красный, розовый/светлый).
+BUTTON_COLORS = (PRIMARY, POSITIVE, NEGATIVE, SECONDARY)
+
 SIDE_BUTTON_LABELS = {'heads': '🦅 Орёл', 'tails': '🪙 Решка'}
+CUSTOM_STAKE_LABEL = '✏️ Своя ставка'
 
 
 def add_to_chat_link(group_id: int) -> str:
@@ -73,30 +77,40 @@ def profile_keyboard(user_id: Optional[int] = None) -> dict:
     return _kb([
         [_cb('🎮 Сыграть с пользователем', {'c': 'play', 'k': 'user', **own}, PRIMARY)],
         [_cb('🤖 Сыграть с ботом', {'c': 'play', 'k': 'bot', **own}, POSITIVE)],
-        [_cb('💸 Отправить баланс пользователю', {'c': 'transfer', **own}, PRIMARY)],
+        [_cb('💸 Отправить баланс пользователю', {'c': 'transfer', **own}, SECONDARY)],
     ])
 
 
 def stakes_keyboard(kind: str, page: int = 0, owner_id: Optional[int] = None) -> dict:
-    """Ставки: только числа (13 номиналов на 2 страницах: 8 + 5), в ряду по 4."""
+    """Ставки: 13 номиналов на 2 страницах (8 + 5), «Своя ставка» и навигация."""
     own = _owner(owner_id)
     items = STAKES_PAGE_2 if page == 1 else STAKES_PAGE_1
-    color = POSITIVE if page == 1 else PRIMARY
-    buttons = [_cb(str(v), {'c': 'stake', 'k': kind, 'a': v, **own}, color) for v in items]
+    buttons = [
+        _cb(str(v), {'c': 'stake', 'k': kind, 'a': v, **own},
+            BUTTON_COLORS[i % len(BUTTON_COLORS)])
+        for i, v in enumerate(items)
+    ]
     rows = [buttons[i:i + 4] for i in range(0, len(buttons), 4)]
+    rows.append([_cb(CUSTOM_STAKE_LABEL, {'c': 'custom', 'k': kind, **own}, POSITIVE)])
     if page == 0:
         rows.append([_cb('➡️ Ещё ставки', {'c': 'stakes', 'k': kind, 'p': 1, **own},
-                         POSITIVE)])
+                         PRIMARY)])
     else:
         rows.append([_cb('⬅️ Назад', {'c': 'stakes', 'k': kind, 'p': 0, **own}, SECONDARY)])
     return _kb(rows)
+
+
+def custom_stake_keyboard(kind: str, owner_id: Optional[int] = None) -> dict:
+    """Ввод своей ставки: только кнопка возврата к выбору пресетов."""
+    own = _owner(owner_id)
+    return _kb([[_cb('⬅️ Назад', {'c': 'stakes', 'k': kind, 'p': 0, **own}, SECONDARY)]])
 
 
 def sides_keyboard(kind: str, stake: int, owner_id: Optional[int] = None) -> dict:
     own = _owner(owner_id)
     return _kb([[
         _cb(SIDE_BUTTON_LABELS[SIDES[0]],
-            {'c': 'side', 'k': kind, 'a': stake, 's': SIDES[0], **own}, PRIMARY),
+            {'c': 'side', 'k': kind, 'a': stake, 's': SIDES[0], **own}, POSITIVE),
         _cb(SIDE_BUTTON_LABELS[SIDES[1]],
             {'c': 'side', 'k': kind, 'a': stake, 's': SIDES[1], **own}, NEGATIVE),
     ]])
@@ -118,16 +132,19 @@ def transfer_methods_keyboard(owner_id: Optional[int] = None) -> dict:
     own = _owner(owner_id)
     return _kb([
         [_cb('↩️ Ответить на сообщение', {'c': 'trm', 'm': 'reply', **own}, PRIMARY)],
-        [_cb('📝 Упомянуть', {'c': 'trm', 'm': 'mention', **own}, PRIMARY)],
-        [_cb('👥 Выбрать из участников', {'c': 'trm', 'm': 'members', **own}, PRIMARY)],
+        [_cb('📝 Упомянуть', {'c': 'trm', 'm': 'mention', **own}, POSITIVE)],
+        [_cb('👥 Выбрать из участников', {'c': 'trm', 'm': 'members', **own}, SECONDARY)],
     ])
 
 
 def members_keyboard(members: list[tuple[int, str]], owner_id: Optional[int] = None) -> dict:
     """Кнопки участников: до 9 человек (лимит inline-клавиатуры — 10 кнопок)."""
     own = _owner(owner_id)
-    buttons = [_cb(name, {'c': 'trto', 'u': int(uid), **own}, PRIMARY)
-               for uid, name in members[:9]]
+    buttons = [
+        _cb(name, {'c': 'trto', 'u': int(uid), **own},
+            BUTTON_COLORS[i % len(BUTTON_COLORS)])
+        for i, (uid, name) in enumerate(members[:9])
+    ]
     rows = [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
     return _kb(rows)
 
@@ -137,8 +154,8 @@ def members_keyboard(members: list[tuple[int, str]], owner_id: Optional[int] = N
 def admin_menu_keyboard() -> dict:
     return _kb([
         [_cb('📊 Статистика', {'c': 'adm', 'a': 'stats'}, PRIMARY)],
-        [_cb('👤 Пользователь', {'c': 'adm', 'a': 'user'}, PRIMARY)],
-        [_cb('🎮 Открытые игры', {'c': 'adm', 'a': 'games'}, PRIMARY)],
+        [_cb('👤 Пользователь', {'c': 'adm', 'a': 'user'}, POSITIVE)],
+        [_cb('🎮 Открытые игры', {'c': 'adm', 'a': 'games'}, SECONDARY)],
     ])
 
 
