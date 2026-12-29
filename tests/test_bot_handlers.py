@@ -1885,7 +1885,7 @@ class WriteoffCommandTests(BotTestBase):
 
 
 class AgainButtonTests(BotTestBase):
-    """Кнопка «Сыграть ещё раз»: удалить результат, прислать новое сообщение с игрой."""
+    """Кнопка «Сыграть ещё раз»: удалить результат и вернуть к выбору игры."""
 
     def setUp(self):
         super().setUp()
@@ -1900,7 +1900,7 @@ class AgainButtonTests(BotTestBase):
         self.click(CHAT_A, USER_1, {'c': 'side', 'k': 'bot', 'a': stake, 's': side}, cmid=m)
         return m
 
-    def test_bot_game_again_deletes_message_and_starts_new(self):
+    def test_bot_game_again_deletes_message_and_returns_to_game_choice(self):
         m = self.finish_bot_game()
         self.assertEqual(self.last_snack(), '🏆 Ты выиграл +10 W-Coin')
         result_edit = self.last_edit()
@@ -1909,21 +1909,26 @@ class AgainButtonTests(BotTestBase):
         self.assertEqual(again_btn['color'], 'positive')
         sent_before = len(self.vk.sent)
         self.click(CHAT_A, USER_1, {'c': 'again', 'k': 'bot', 'o': USER_1}, cmid=m)
-        self.assertEqual(self.last_snack(), '🎲 Выберите ставку')
+        self.assertEqual(self.last_snack(), '🎮 Выберите игру')
         self.assertIn((CHAT_A, m), self.vk.deleted)
         self.assertEqual(len(self.vk.sent), sent_before + 1, 'бот прислал новое сообщение')
         new_msg = self.last_sent()
-        self.assertEqual(new_msg['message'], bet_prompt(110, 'bot'))
-        labels = keyboard_labels(new_msg['keyboard'])
-        self.assertEqual(labels[:8], ['1', '5', '10', '20', '50', '100', '200', '500'])
-        self.assertEqual(keyboard_payloads(new_msg['keyboard'])[0],
-                         {'c': 'stake', 'k': 'bot', 'a': 1, 'o': USER_1})
+        self.assertEqual(new_msg['message'], profile_text('[id111|Иван]', 110, 10))
+        self.assertEqual(keyboard_labels(new_msg['keyboard']),
+                         ['🎮 Сыграть с пользователем', '🤖 Сыграть с ботом',
+                          '💸 Отправить баланс пользователю'])
+        self.assertEqual(keyboard_payloads(new_msg['keyboard'])[:2],
+                         [{'c': 'play', 'k': 'user', 'o': USER_1},
+                          {'c': 'play', 'k': 'bot', 'o': USER_1}])
         self.assertEqual(self.storage.get_flow_message(CHAT_A, USER_1), new_msg['id'])
         self.assertEqual([d for d in self.storage.pending_deletions() if d[1] == m], [],
                          'старое сообщение убрано из очереди автоудаления')
         self.assertIn((CHAT_A, new_msg['id'], T0 + 60), self.storage.pending_deletions())
-        # игра продолжается в новом сообщении
+        # игра продолжается в новом сообщении: выбор «Сыграть с ботом» → ставка → сторона
         new_id = new_msg['id']
+        self.click(CHAT_A, USER_1, {'c': 'play', 'k': 'bot'}, cmid=new_id)
+        self.assertEqual(self.last_edit()['message_id'], new_id)
+        self.assertEqual(self.last_edit()['message'], bet_prompt(110, 'bot'))
         self.click(CHAT_A, USER_1, {'c': 'stake', 'k': 'bot', 'a': 5}, cmid=new_id)
         self.assertEqual(self.last_edit()['message_id'], new_id)
         self.rng.values = [0.9]  # решка
@@ -1958,17 +1963,28 @@ class AgainButtonTests(BotTestBase):
         self.click(CHAT_A, USER_2, {'c': 'again', 'k': 'user', 'o': USER_1}, cmid=gm)
         self.assertEqual(self.last_snack(), BTN_NOT_YOURS)
         self.assertEqual(self.vk.deleted, [])
-        # создатель нажимает: сообщение игры удаляется, приходит новое со ставками
+        # создатель нажимает: сообщение игры удаляется, приходит меню выбора игры
         sent_before = len(self.vk.sent)
         self.click(CHAT_A, USER_1, {'c': 'again', 'k': 'user', 'o': USER_1}, cmid=gm)
-        self.assertEqual(self.last_snack(), '🎲 Выберите ставку')
+        self.assertEqual(self.last_snack(), '🎮 Выберите игру')
         self.assertIn((CHAT_A, gm), self.vk.deleted)
         self.assertEqual(len(self.vk.sent), sent_before + 1)
         new_msg = self.last_sent()
-        self.assertEqual(new_msg['message'], bet_prompt(150, 'user'))
-        self.assertEqual(keyboard_payloads(new_msg['keyboard'])[0],
-                         {'c': 'stake', 'k': 'user', 'a': 1, 'o': USER_1})
+        self.assertEqual(new_msg['message'], profile_text('[id111|Иван]', 150, 50))
+        self.assertEqual(keyboard_labels(new_msg['keyboard']),
+                         ['🎮 Сыграть с пользователем', '🤖 Сыграть с ботом',
+                          '💸 Отправить баланс пользователю'])
+        self.assertEqual(keyboard_payloads(new_msg['keyboard'])[:2],
+                         [{'c': 'play', 'k': 'user', 'o': USER_1},
+                          {'c': 'play', 'k': 'bot', 'o': USER_1}])
         self.assertEqual(self.storage.get_flow_message(CHAT_A, USER_1), new_msg['id'])
+        # выбор «Сыграть с пользователем» ведёт к выбору ставки в этом же сообщении
+        new_id = new_msg['id']
+        self.click(CHAT_A, USER_1, {'c': 'play', 'k': 'user'}, cmid=new_id)
+        self.assertEqual(self.last_edit()['message_id'], new_id)
+        self.assertEqual(self.last_edit()['message'], bet_prompt(150, 'user'))
+        self.assertEqual(keyboard_payloads(self.last_edit()['keyboard'])[0],
+                         {'c': 'stake', 'k': 'user', 'a': 1, 'o': USER_1})
 
 
 class KeyboardColorTests(unittest.TestCase):

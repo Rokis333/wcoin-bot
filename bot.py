@@ -803,7 +803,7 @@ class WCoinBot:
 
     def _play_again(self, peer_id: int, user_id: int, kind: str, cmid: int,
                     now: int) -> Optional[str]:
-        """«Сыграть ещё раз»: удаляем сообщение с результатом и шлём новое со ставками."""
+        """«Сыграть ещё раз»: удаляем результат и шлём новое меню выбора игры."""
         if kind not in ('bot', 'user'):
             return None
         self.storage.cancel_delete(peer_id, cmid)
@@ -813,11 +813,8 @@ class WCoinBot:
         except (VkApiError, requests.RequestException) as exc:
             logger.warning('Не удалось удалить сообщение %s при «Сыграть ещё раз»: %s',
                            cmid, exc)
-        balance = self.storage.get_balance(peer_id, user_id)
-        kb = keyboard_dumps(stakes_keyboard(kind, 0, user_id))
-        sent = self._render_flow(peer_id, user_id, 0, bet_prompt(balance, kind), keyboard=kb,
-                                 image='bet', now=now)
-        return '🎲 Выберите ставку' if sent else None
+        self.send_profile(peer_id, user_id)
+        return '🎮 Выберите игру'
 
     # --- игра с пользователем ---
 
